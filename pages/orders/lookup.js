@@ -8,7 +8,18 @@ import {
   CopilotWorkspace
 } from '@/components/TanglyCopilot'
 
+function resolveBillingApiBase() {
+  return String(process.env.NEXT_PUBLIC_BILLING_API_BASE || '')
+    .trim()
+    .replace(/\/+$/, '')
+}
+
 function OrderLookupContent() {
+  const billingBase = resolveBillingApiBase()
+  const resolveAssetHref = raw => {
+    const clean = String(raw || '').trim()
+    return billingBase && clean.startsWith('/') ? `${billingBase}${clean}` : clean
+  }
   const [email, setEmail] = useState('')
   const [orderId, setOrderId] = useState('')
   const [accessToken, setAccessToken] = useState('')
@@ -30,7 +41,7 @@ function OrderLookupContent() {
       setLoading(true)
       setErrorMsg('')
       try {
-        const res = await fetch('/api/billing/lookup', {
+        const res = await fetch(`${billingBase}/api/billing/lookup`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(payload)
@@ -47,7 +58,7 @@ function OrderLookupContent() {
         setLoading(false)
       }
     },
-    [accessToken, email, orderId]
+    [accessToken, billingBase, email, orderId]
   )
 
   useEffect(() => {
@@ -148,8 +159,22 @@ function OrderLookupContent() {
                       </div>
                       <h2 className='mt-1 text-base font-bold text-[#f2f0eb]'>{order.productName}</h2>
                     </div>
-                    <div className='rounded-xl border border-[#ff5a1f]/30 bg-[#ff5a1f]/10 px-3 py-1.5 font-mono text-xs text-[#ff8a5b]'>
-                      剩余体检 Credits：{order.creditsRemaining}
+                    <div className='flex flex-wrap items-center gap-2'>
+                      {(order.billingType === 'recurring' || order.subscriptionStatus) && (
+                        <div
+                          data-testid='lookup-subscription-badge'
+                          className={`rounded-xl border px-3 py-1.5 font-mono text-xs ${
+                            order.subscriptionStatus === 'canceled' || order.subscriptionStatus === 'expired'
+                              ? 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+                              : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                          }`}>
+                          月度订阅 · {(order.subscriptionStatus || 'active').toUpperCase()} · 已续期{' '}
+                          {Number(order.renewalsCount || 0)} 次
+                        </div>
+                      )}
+                      <div className='rounded-xl border border-[#ff5a1f]/30 bg-[#ff5a1f]/10 px-3 py-1.5 font-mono text-xs text-[#ff8a5b]'>
+                        剩余体检 Credits：{order.creditsRemaining}
+                      </div>
                     </div>
                   </div>
 
@@ -162,11 +187,22 @@ function OrderLookupContent() {
 
                   <div className='mt-4 flex flex-wrap gap-2.5'>
                     {order.deliverables?.canDownloadProduct01 && (
-                      <a
-                        href={order.deliverables.downloadGuideUrl}
-                        className='rounded-xl bg-[#ff5a1f] px-4 py-2 text-xs font-bold text-[#07070a] hover:bg-[#ff703a]'>
-                        ⬇️ 下载 Tangly OS 套件交付说明书 &amp; 源码地址
-                      </a>
+                      <>
+                        <a
+                          data-testid='lookup-download-zip'
+                          href={resolveAssetHref(
+                            order.deliverables.downloadZipUrl || `${order.deliverables.downloadGuideUrl}&format=zip`
+                          )}
+                          className='rounded-xl bg-[#ff5a1f] px-4 py-2 text-xs font-bold text-[#07070a] hover:bg-[#ff703a]'>
+                          📦 一键下载源码 ZIP 安装包
+                        </a>
+                        <a
+                          data-testid='lookup-download-guide'
+                          href={resolveAssetHref(order.deliverables.downloadGuideUrl)}
+                          className='rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-[#f2f0eb] hover:bg-white/10'>
+                          📄 下载部署说明书 (.md)
+                        </a>
+                      </>
                     )}
                     <a
                       href={order.deliverables?.seoAuditPageUrl || `https://seo.tangly1024.com/?token=${encodeURIComponent(order.accessToken)}`}
